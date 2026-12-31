@@ -1,0 +1,71 @@
+diff --git a/backend/onyx/llm/multi_llm.py b/backend/onyx/llm/multi_llm.py
+index a2598ed..a941b49 100644
+--- a/backend/onyx/llm/multi_llm.py
++++ b/backend/onyx/llm/multi_llm.py
+@@ -2294,6 +2294,10 @@ class LitellmLLM(LLM):
+                 stream_started = time.monotonic()
+                 chunk_count = 0
+                 finish_reason: str | None = None
++                # Chunks with nothing to show are held until one has something,
++                # so that an empty reply can still be retried.
++                held: list[ModelResponseStream] = []
++                answered = False
+                 logger.debug(
+                     "LLM stream for %s started (attempt %d/%d)",
+                     self.config.model_name,
+@@ -2336,9 +2340,21 @@ class LitellmLLM(LLM):
+                     if model_response.usage:
+                         self._track_llm_cost(model_response.usage, routed_model)
+ 
+-                    yielded_any = True
+                     finished = finished or bool(model_response.choice.finish_reason)
+-                    yield model_response
++                    delta = model_response.choice.delta
++                    answered = answered or bool(delta.content or delta.tool_calls)
++                    held.append(model_response)
++                    if not (
++                        yielded_any
++                        or answered
++                        or delta.thinking_started
++                        or delta.reasoning_content
++                        or delta.thinking_blocks
++                    ):
++                        continue
++                    yielded_any = True
++                    yield from held
++                    held.clear()
+                 logger.debug(
+                     "LLM stream for %s ended after %.1fs: %d chunks, finish_reason=%s",
+                     self.config.model_name,
+@@ -2346,6 +2362,23 @@ class LitellmLLM(LLM):
+                     chunk_count,
+                     finish_reason,
+                 )
++                if not answered and finish_reason is not None:
++                    logger.warning(
++                        "LLM stream for %s ended with no text and no tool call "
++                        "(finish_reason=%s) on attempt %d/%d",
++                        self.config.model_name,
++                        finish_reason,
++                        attempt + 1,
++                        max_attempts,
++                    )
++                    # Only a normal stop: length or content_filter would just repeat.
++                    if (
++                        not yielded_any
++                        and finish_reason == "stop"
++                        and attempt < max_attempts - 1
++                    ):
++                        continue
++                yield from held
+                 return
+             except retryable_exceptions as e:
+                 check_cancelled()
+@@ -2358,6 +2391,7 @@ class LitellmLLM(LLM):
+                         self.config.model_name,
+                         type(e).__name__,
+                     )
++                    yield from held
+                     return
+                 mapped = _as_onyx_llm_error(e)
+                 rate_limit = mapped if isinstance(mapped, LLMRateLimitError) else None
