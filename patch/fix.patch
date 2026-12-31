@@ -1,8 +1,26 @@
 diff --git a/backend/onyx/llm/multi_llm.py b/backend/onyx/llm/multi_llm.py
-index a2598ed..a941b49 100644
+index a2598ed..67b579b 100644
 --- a/backend/onyx/llm/multi_llm.py
 +++ b/backend/onyx/llm/multi_llm.py
-@@ -2294,6 +2294,10 @@ class LitellmLLM(LLM):
+@@ -2228,7 +2228,6 @@ class LitellmLLM(LLM):
+         )
+         max_attempts: int = 1 + LLM_FIRST_CHUNK_MAX_RETRIES
+         yielded_any: bool = False
+-        finished: bool = False
+ 
+         # HTTPHandler Threading & Connection Pool Notes:
+         # =============================================
+@@ -2259,6 +2258,9 @@ class LitellmLLM(LLM):
+         #    - Per-request HTTPHandler eliminates cross-thread interference
+         for attempt in range(max_attempts):
+             check_cancelled()
++            # Per attempt: a discarded empty reply must not make a later
++            # dropped stream look complete.
++            finished = False
+             opened: list[httpx.Response] = []
+             client = None
+             if self._uses_isolated_client():
+@@ -2294,6 +2296,10 @@ class LitellmLLM(LLM):
                  stream_started = time.monotonic()
                  chunk_count = 0
                  finish_reason: str | None = None
@@ -13,7 +31,7 @@ index a2598ed..a941b49 100644
                  logger.debug(
                      "LLM stream for %s started (attempt %d/%d)",
                      self.config.model_name,
-@@ -2336,9 +2340,21 @@ class LitellmLLM(LLM):
+@@ -2336,9 +2342,21 @@ class LitellmLLM(LLM):
                      if model_response.usage:
                          self._track_llm_cost(model_response.usage, routed_model)
  
@@ -37,7 +55,7 @@ index a2598ed..a941b49 100644
                  logger.debug(
                      "LLM stream for %s ended after %.1fs: %d chunks, finish_reason=%s",
                      self.config.model_name,
-@@ -2346,6 +2362,23 @@ class LitellmLLM(LLM):
+@@ -2346,6 +2364,23 @@ class LitellmLLM(LLM):
                      chunk_count,
                      finish_reason,
                  )
@@ -61,7 +79,7 @@ index a2598ed..a941b49 100644
                  return
              except retryable_exceptions as e:
                  check_cancelled()
-@@ -2358,6 +2391,7 @@ class LitellmLLM(LLM):
+@@ -2358,6 +2393,7 @@ class LitellmLLM(LLM):
                          self.config.model_name,
                          type(e).__name__,
                      )

@@ -34,8 +34,8 @@ Run on 31 December 2026 with Python 3.13 on macOS (arm64).
 | Step | Result |
 |---|---|
 | Without the fix: `test_multi_llm.py` and `test_generation_stream.py` | 341 passed |
-| Without the fix: the 6 new tests | 3 failed, 3 passed |
-| With the fix: the 6 new tests | 6 passed |
+| Without the fix: the 7 new tests | 4 failed, 3 passed |
+| With the fix: the 7 new tests | 7 passed |
 | With the fix: `test_multi_llm.py` and `test_generation_stream.py` | 341 passed |
 
 The new tests (`tests/test_empty_stream_retry.py`) use the real LiteLLM Gemini path against a local server that imitates Gemini's streaming endpoint and counts requests. The 3 that pass without the fix check that other replies are not retried.
@@ -54,6 +54,7 @@ Also run once outside `run.sh`, with and without the patch:
 - The log shows LiteLLM's mapped finish reason. LiteLLM reports `MALFORMED_FUNCTION_CALL` as `stop` on this path and the original value does not reach Onyx, so that part of the issue is not solved here.
 - A retried request may be billed again by the provider.
 - A transport error after only held chunks is now retried, since nothing had reached the caller.
+- A connection that drops in a retried attempt raises an error; one of the tests covers it.
 
 ## Licence and attribution
 

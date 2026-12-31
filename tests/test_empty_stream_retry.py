@@ -24,6 +24,8 @@ MALFORMED: Reply = ([], "MALFORMED_FUNCTION_CALL")
 ANSWER: Reply = ([{"text": "hello"}], "STOP")
 THINKING_ONLY: Reply = ([{"text": "hmm", "thought": True}], "STOP")
 BLOCKED: Reply = ([], "SAFETY")
+# No finishReason, and the connection closes before Content-Length is reached.
+TRUNCATED: Reply = ([{"text": "half an ans"}], "")
 
 
 class FakeGemini:
@@ -39,7 +41,8 @@ class FakeGemini:
                     min(fake.requests, len(fake.replies) - 1)
                 ]
                 fake.requests += 1
-                body = {
+                truncated = not reason
+                body: dict[str, Any] = {
                     "candidates": [
                         {
                             "content": {"role": "model", "parts": parts},
@@ -49,10 +52,15 @@ class FakeGemini:
                     ],
                     "usageMetadata": {"promptTokenCount": 3, "totalTokenCount": 3},
                 }
+                if truncated:
+                    del body["candidates"][0]["finishReason"]
+                data = f"data: {json.dumps(body)}\n\n".encode()
                 self.send_response(200)
                 self.send_header("content-type", "text/event-stream")
+                if truncated:
+                    self.send_header("content-length", str(len(data) + 100))
                 self.end_headers()
-                self.wfile.write(f"data: {json.dumps(body)}\n\n".encode())
+                self.wfile.write(data)
 
             def log_message(self, *args: Any) -> None:
                 pass
@@ -119,3 +127,10 @@ def test_reply_is_not_retried(gemini: FakeGemini, reply: Reply) -> None:
     _stream(gemini, reply)
 
     assert gemini.requests == 1
+
+
+def test_truncated_retry_is_not_returned_as_complete(gemini: FakeGemini) -> None:
+    with pytest.raises(Exception, match="(?i)incomplete|peer closed|connection"):
+        _stream(gemini, EMPTY, TRUNCATED)
+
+    assert gemini.requests == 2

@@ -21,14 +21,14 @@ trap cleanup EXIT
 mkdir "$WORK/home" "$WORK/upstream"
 
 # upstream code runs below: give it an empty HOME and none of the caller's environment
-run() { env -i PATH="$PATH" HOME="$WORK/home" TMPDIR="$SHORT"UV_CACHE_DIR="$WORK/uv-cache" GIT_TERMINAL_PROMPT=0 LOG_LEVEL=error PYTHONPATH=. "$@"; }
+run() { env -i PATH="$PATH" HOME="$WORK/home" TMPDIR="$SHORT" UV_CACHE_DIR="$WORK/uv-cache" GIT_TERMINAL_PROMPT=0 LOG_LEVEL=error PYTHONPATH=. "$@"; }
 
 # step <log> <command...>: appends the command, its output and its exit code
 step() {
 	local log=$1
 	shift
 	echo "\$ $*" >>"$log"
-	run "$@" 2>&1 | sed "s|$WORK|<work>|g" >>"$log"
+	run "$@" 2>&1 | sed -e "s|$WORK|<work>|g" -e "s|pytest-of-[^/ ]*|pytest-of-<user>|g" >>"$log"
 	local code=${PIPESTATUS[0]}
 	echo "exit $code" >>"$log"
 	return "$code"
